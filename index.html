@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI ESG 타이쿤: 지구 구출 시뮬레이션</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts (Noto Sans KR) -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;700;900&display=swap" rel="stylesheet">
+  
+  <!-- MediaPipe dependencies -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      background: linear-gradient(135deg, #090d16 0%, #111026 100%);
+      overflow-x: hidden;
+    }
+    .neon-glow-a {
+      box-shadow: inset 0 0 30px rgba(239, 68, 68, 0.25), 0 0 20px rgba(239, 68, 68, 0.15);
+    }
+    .neon-glow-b {
+      box-shadow: inset 0 0 30px rgba(20, 184, 166, 0.25), 0 0 20px rgba(20, 184, 166, 0.15);
+    }
+    .charging-ring {
+      transition: stroke-dashoffset 0.1s linear;
+    }
+  </style>
+</head>
+<body class="text-white min-h-screen flex flex-col justify-between p-4 md:p-6">
+
+  <!-- 상단 대시보드 (자산 및 지구 수명 상태 - 초기 hidden 적용) -->
+  <header id="game-header" class="hidden w-full max-w-6xl mx-auto bg-slate-950/80 backdrop-blur-md rounded-2xl p-4 border border-slate-800 mb-3 z-10">
+    <div class="flex flex-col md:flex-row justify-between items-center gap-4">
+      <div class="flex items-center gap-3">
+        <div class="bg-indigo-600 p-2 rounded-lg text-2xl animate-pulse">🎮</div>
+        <div>
+          <h1 class="text-lg md:text-2xl font-black text-indigo-400">AI ESG 스타트업 타이쿤</h1>
+          <p class="text-xs text-slate-400">온몸으로 체험하는 가치 지향 시뮬레이션 게임</p>
+        </div>
+      </div>
+      
+      <!-- 상태 게이지 영역 -->
+      <div class="flex items-center gap-6 w-full md:w-auto">
+        <!-- 기업 자산 -->
+        <div class="flex-1 md:flex-none w-full md:w-56">
+          <div class="flex justify-between text-xs font-bold mb-1">
+            <span class="text-yellow-400 flex items-center gap-1">💰 기업 자산</span>
+            <span id="asset-text" class="text-yellow-300">100억</span>
+          </div>
+          <div class="w-full bg-slate-800 rounded-full h-3.5 overflow-hidden border border-slate-700">
+            <div id="asset-bar" class="bg-gradient-to-r from-yellow-500 to-amber-400 h-full transition-all duration-500" style="width: 50%;"></div>
+          </div>
+        </div>
+
+        <!-- 지구 수명 -->
+        <div class="flex-1 md:flex-none w-full md:w-56">
+          <div class="flex justify-between text-xs font-bold mb-1">
+            <span class="text-emerald-400 flex items-center gap-1">🌍 지구 수명</span>
+            <span id="earth-text" class="text-emerald-300">100%</span>
+          </div>
+          <div class="w-full bg-slate-800 rounded-full h-3.5 overflow-hidden border border-slate-700">
+            <div id="earth-bar" class="bg-gradient-to-r from-emerald-500 to-teal-400 h-full transition-all duration-500" style="width: 100%;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 가로형 라운드 정보 & 시나리오 안내 바 (초기 hidden 적용) -->
+  <section id="scenario-banner" class="hidden w-full max-w-6xl mx-auto bg-indigo-950/50 border-2 border-indigo-900/80 rounded-2xl p-5 text-center mb-4 backdrop-blur-md z-10">
+    <div class="flex flex-col md:flex-row items-center justify-center gap-4 md:gap-8">
+      <span id="round-badge" class="px-5 py-2 bg-indigo-500/30 text-indigo-200 border-2 border-indigo-500/40 rounded-full text-sm md:text-lg font-black tracking-widest shrink-0">ROUND 1</span>
+      <div class="text-center md:text-left space-y-1.5">
+        <h2 id="scenario-title" class="text-xl md:text-3xl font-black text-indigo-300 tracking-tight">AI 대박! 과열된 데이터센터</h2>
+        <p id="scenario-desc" class="text-sm md:text-lg font-medium text-slate-100 leading-relaxed max-w-5xl">우리가 만든 그림 그려주는 AI 서비스가 전 세계 대히트를 쳤습니다! 하지만 기하급수적으로 몰리는 사용자 때문에 데이터센터가 과열되어 시스템 폭발 직전입니다.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 메인 게임 영역 (배경 전체가 웹캠 화면) -->
+  <main class="w-full max-w-6xl mx-auto flex-1 relative rounded-3xl overflow-hidden border-2 border-slate-800 min-h-[500px] flex items-stretch">
+    
+    <!-- [통합 배경 카메라 시스템] -->
+    <video id="webcam" class="absolute inset-0 w-full h-full object-cover transform scale-x-[-1] opacity-40 z-0" autoplay playsinline></video>
+    <canvas id="canvas-output" class="absolute inset-0 w-full h-full object-cover transform scale-x-[-1] pointer-events-none z-10"></canvas>
+
+    <!-- [대화형 시작 화면 오버레이 - 모션 지원] -->
+    <div id="start-screen" class="absolute inset-0 bg-slate-950/85 backdrop-blur-md z-30 flex flex-col items-center justify-center p-6 text-center transition-all duration-500">
+      <h1 class="text-4xl md:text-6xl font-black text-white mb-6 tracking-tight drop-shadow-[0_0_25px_rgba(99,102,241,0.6)] leading-snug">지구 구출 시뮬레이션</h1>
+      
+      <p class="text-base md:text-2xl text-slate-200 mb-8 max-w-2xl leading-relaxed">
+        화면 중앙에 있는 <span class="text-indigo-400 font-extrabold">도전하기</span> 구역에 손을 비춰<br>
+        게이지를 100% 채우거나 버튼을 클릭하면 게임이 시작됩니다!
+      </p>
+
+      <!-- 모션 인식용 도전하기 대형 서클 버튼 -->
+      <button onclick="startGameManual()" class="relative group w-44 h-44 flex items-center justify-center rounded-full bg-indigo-600/25 hover:bg-indigo-600/40 border-2 border-indigo-500/80 transition-all duration-300 shadow-[0_0_40px_rgba(99,102,241,0.4)] select-none">
+        <svg class="absolute inset-0 w-full h-full transform -rotate-90">
+          <circle cx="88" cy="88" r="80" stroke="rgba(99, 102, 241, 0.15)" stroke-width="6" fill="transparent" />
+          <circle id="gauge-start" cx="88" cy="88" r="80" stroke="#6366f1" stroke-width="6" fill="transparent" class="charging-ring" stroke-dasharray="502.6" stroke-dashoffset="502.6" />
+        </svg>
+        <div class="flex flex-col items-center pointer-events-none">
+          <span class="text-3xl mb-1 group-hover:scale-125 transition-transform duration-200">🚀</span>
+          <span class="text-2xl font-black tracking-widest text-white drop-shadow-md">도전하기</span>
+        </div>
+      </button>
+      
+      <p id="start-gauge-text" class="text-sm font-black text-indigo-300 mt-4 h-5">대기 중...</p>
+    </div>
+
+    <!-- 카메라 로딩/에러 오버레이 -->
+    <div id="camera-loading" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/95 gap-3 text-center p-4 z-40 transition-all duration-300">
+      <div class="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+      <p class="text-sm text-slate-300 font-bold">환경지능 AI 카메라를 기동하는 중...</p>
+      <p class="text-xs text-slate-500 max-w-xs">카메라가 켜지면 좌우 카드 영역이 거대한 인식 센서로 전환됩니다. 카메라가 없을 경우 수동 마우스 클릭으로도 가능합니다!</p>
+    </div>
+
+    <div id="camera-error" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-slate-950/95 gap-2 text-center p-4 z-40">
+      <span class="text-4xl">📷</span>
+      <p class="text-sm text-slate-300 font-bold">카메라를 감지하지 못했습니다.</p>
+      <p class="text-xs text-slate-500">하지만 문제없습니다! 좌우 카드를 손가락으로 탭하거나 마우스로 직접 클릭하여 밸런스 게임을 이어나가세요.</p>
+    </div>
+
+    <!-- 대화형 선택 영역 그리드 (배경 카메라 위로 얹어짐) -->
+    <div class="grid grid-cols-1 md:grid-cols-2 w-full h-full relative z-20 items-stretch">
+      
+      <!-- 왼쪽: 옵션 A 선택 카드 (텍스트 스케일 및 줄간격 대폭 강화) -->
+      <section id="card-a" onclick="selectOptionManual('A')" class="group relative flex flex-col justify-between p-8 md:p-12 transition-all duration-300 cursor-pointer bg-slate-950/75 hover:bg-slate-950/55 backdrop-blur-sm border-r border-slate-800/60 overflow-hidden select-none">
+        
+        <!-- 초대형 자이언트 A 지시 문자 오버레이 -->
+        <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-0">
+          <span id="overlay-text-a" class="text-[14rem] md:text-[18rem] font-black text-red-500/10 group-hover:text-red-500/20 transition-all duration-300 drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)] select-none">A</span>
+        </div>
+
+        <!-- 선택 라벨 칩 -->
+        <div class="relative z-10 flex justify-between items-center">
+          <span class="px-6 py-2.5 bg-red-500/25 text-red-400 border border-red-500/40 rounded-2xl text-lg md:text-2xl font-black tracking-widest drop-shadow shadow-red-500/10">선택 A</span>
+          <span id="overlay-sub-a" class="text-sm font-black text-red-300 opacity-0 group-hover:opacity-100 transition-opacity bg-red-950/80 px-4 py-1.5 rounded-full border border-red-500/30">왼쪽에서 손을 드세요!</span>
+        </div>
+
+        <div class="relative z-10 my-auto py-6 space-y-4">
+          <h3 id="option-a-title" class="text-3xl md:text-5xl font-black text-red-400 tracking-tight leading-tight drop-shadow-md">가성비 에어컨 풀가동!</h3>
+          <p id="option-a-desc" class="text-slate-100 text-base md:text-2xl leading-relaxed max-w-xl drop-shadow-md font-medium">화력발전소 전기를 펑펑 써서 서버의 열을 빠르게 시킵니다. 비용이 저렴해 회사의 지출을 대폭 아낍니다.</p>
+        </div>
+
+        <!-- 예상 변화 수치 정보 블록 대형화 -->
+        <div class="relative z-10 border-t border-slate-800 pt-6 flex justify-between items-center">
+          <div class="space-y-2">
+            <p class="text-xs md:text-sm font-black text-slate-400 uppercase tracking-widest">🔥 예상 변화 수치</p>
+            <div class="flex flex-col gap-1.5 sm:flex-row sm:gap-6">
+              <span id="effect-a-asset" class="text-xl md:text-3xl text-yellow-400 font-black drop-shadow-sm">💰 자산 +50억</span>
+              <span id="effect-a-earth" class="text-xl md:text-3xl text-red-400 font-black drop-shadow-sm">🌍 지구수명 -30%</span>
+            </div>
+          </div>
+          
+          <!-- 손 충전 링게이지 -->
+          <div class="w-14 h-14 flex items-center justify-center bg-slate-900/80 rounded-full border border-slate-700/50 shrink-0">
+            <svg class="w-full h-full transform -rotate-90">
+              <circle cx="28" cy="28" r="23" stroke="rgba(239, 68, 68, 0.15)" stroke-width="4" fill="transparent" />
+              <circle id="gauge-a" cx="28" cy="28" r="23" stroke="#ef4444" stroke-width="4" fill="transparent" class="charging-ring" stroke-dasharray="144.5" stroke-dashoffset="144.5" />
+            </svg>
+            <span class="absolute text-xs font-black text-red-400">A</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 오른쪽: 옵션 B 선택 카드 (텍스트 스케일 및 줄간격 대폭 강화) -->
+      <section id="card-b" onclick="selectOptionManual('B')" class="group relative flex flex-col justify-between p-8 md:p-12 transition-all duration-300 cursor-pointer bg-slate-950/75 hover:bg-slate-950/55 backdrop-blur-sm overflow-hidden select-none">
+        
+        <!-- 초대형 자이언트 B 지시 문자 오버레이 -->
+        <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-0">
+          <span id="overlay-text-b" class="text-[14rem] md:text-[18rem] font-black text-teal-500/10 group-hover:text-teal-500/20 transition-all duration-300 drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)] select-none">B</span>
+        </div>
+
+        <!-- 크게 키운 선택 라벨 칩 -->
+        <div class="relative z-10 flex justify-between items-center">
+          <span class="px-6 py-2.5 bg-teal-500/25 text-teal-400 border border-teal-500/40 rounded-2xl text-lg md:text-2xl font-black tracking-widest drop-shadow shadow-teal-500/10">선택 B</span>
+          <span id="overlay-sub-b" class="text-sm font-black text-teal-400 opacity-0 group-hover:opacity-100 transition-opacity bg-teal-950/80 px-4 py-1.5 rounded-full border border-teal-500/30">오른쪽에서 손을 드세요!</span>
+        </div>
+
+        <div class="relative z-10 my-auto py-6 space-y-4">
+          <h3 id="option-b-title" class="text-3xl md:text-5xl font-black text-teal-400 tracking-tight leading-tight drop-shadow-md">친환경 친화 냉각 기술 개발!</h3>
+          <p id="option-b-desc" class="text-slate-100 text-base md:text-2xl leading-relaxed max-w-xl drop-shadow-md font-medium">서비스를 일시 제한하더라도 친환경 수랭식 냉각 장치를 새롭게 설계합니다. 개발비가 크게 듭니다.</p>
+        </div>
+
+        <!-- 예상 변화 수치 정보 블록 대형화 -->
+        <div class="relative z-10 border-t border-slate-800 pt-6 flex justify-between items-center">
+          <div class="space-y-2">
+            <p class="text-xs md:text-sm font-black text-slate-400 uppercase tracking-widest">🔥 예상 변화 수치</p>
+            <div class="flex flex-col gap-1.5 sm:flex-row sm:gap-6">
+              <span id="effect-b-asset" class="text-xl md:text-3xl text-red-400 font-black drop-shadow-sm">💰 자산 -30억</span>
+              <span id="effect-b-earth" class="text-xl md:text-3xl text-emerald-400 font-black drop-shadow-sm">🌍 지구수명 +10%</span>
+            </div>
+          </div>
+
+          <!-- 손 충전 링게이지 -->
+          <div class="w-14 h-14 flex items-center justify-center bg-slate-900/80 rounded-full border border-slate-700/50 shrink-0">
+            <svg class="w-full h-full transform -rotate-90">
+              <circle cx="28" cy="28" r="23" stroke="rgba(20, 184, 166, 0.15)" stroke-width="4" fill="transparent" />
+              <circle id="gauge-b" cx="28" cy="28" r="23" stroke="#14b8a6" stroke-width="4" fill="transparent" class="charging-ring" stroke-dasharray="144.5" stroke-dashoffset="144.5" />
+            </svg>
+            <span class="absolute text-xs font-black text-teal-400">B</span>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- 하단 부유 가이드바 (가이드 멘트 크기 확대) -->
+    <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 bg-slate-950/95 border border-slate-800 px-8 py-3 rounded-full z-30 pointer-events-none shadow-2xl flex items-center gap-3">
+      <span class="w-2.5 h-2.5 bg-indigo-500 rounded-full animate-ping"></span>
+      <p id="gesture-guide" class="text-sm md:text-lg font-black text-indigo-300">카메라 화면 좌/우 영역 안에서 손을 올리고 1.5초 동안 버티세요!</p>
+    </div>
+  </main>
+
+  <!-- 하단 보조 제어판 -->
+  <footer class="w-full max-w-6xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-4 py-4 border-t border-slate-900/80 text-xs text-slate-500 mt-2 z-10">
+    <p>© ESG AI 스타트업 게임 | 진로 탐색 인공지능 시뮬레이터</p>
+    <div class="flex gap-2">
+      <button onclick="toggleCameraMirror()" class="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-400 font-bold transition-all">📷 카메라 켜기/끄기</button>
+      <button id="btn-manual" class="px-4 py-1.5 bg-indigo-950/60 hover:bg-indigo-900 border border-indigo-900 rounded-lg text-indigo-400 font-bold transition-all">🖱️ 수동 클릭 모드</button>
+    </div>
+  </footer>
+
+  <!-- 결과 브리핑 모달 구조 -->
+  <div id="modal-container" class="fixed inset-0 bg-slate-950/95 z-50 flex items-center justify-center p-4 opacity-0 pointer-events-none transition-opacity duration-300">
+    <div id="modal-content" class="bg-slate-900 border border-slate-800 rounded-3xl p-6 md:p-8 max-w-lg w-full text-center scale-90 transition-transform duration-300 shadow-2xl relative overflow-hidden">
+      <div id="modal-icon" class="text-5xl md:text-6xl mb-4 animate-bounce">📢</div>
+      <h3 id="modal-title" class="text-2xl md:text-3xl font-black text-indigo-400 mb-2">과연 결과는?</h3>
+      <p id="modal-desc" class="text-slate-300 text-sm md:text-base leading-relaxed mb-6">결과 내용입니다.</p>
+      
+      <!-- 직관적인 초대형 2열 수치 비교 시각화 카드 보드 -->
+      <div class="grid grid-cols-2 gap-4 mb-6">
+        <!-- 💰 자산 카드 -->
+        <div id="modal-asset-card" class="rounded-2xl p-4 border flex flex-col items-center justify-center transition-all duration-300 shadow-lg">
+          <span class="text-xs md:text-sm font-black text-slate-400 mb-1">💰 기업 자산</span>
+          <div class="flex items-center gap-1.5 my-1">
+            <span id="modal-asset-arrow" class="text-xl md:text-2xl font-black">▲</span>
+            <span id="modal-delta-asset" class="text-3xl md:text-4xl font-black tracking-tight"></span>
+          </div>
+          <span id="modal-asset-status" class="text-[10px] md:text-xs font-black px-2.5 py-1 rounded-full"></span>
+        </div>
+
+        <!-- 🌍 지구 수명 카드 -->
+        <div id="modal-earth-card" class="rounded-2xl p-4 border flex flex-col items-center justify-center transition-all duration-300 shadow-lg">
+          <span class="text-xs md:text-sm font-black text-slate-400 mb-1">🌍 지구 수명</span>
+          <div class="flex items-center gap-1.5 my-1">
+            <span id="modal-earth-arrow" class="text-xl md:text-2xl font-black">▼</span>
+            <span id="modal-delta-earth" class="text-3xl md:text-4xl font-black tracking-tight"></span>
+          </div>
+          <span id="modal-earth-status" class="text-[10px] md:text-xs font-black px-2.5 py-1 rounded-full"></span>
+        </div>
+      </div>
+
+      <!-- 원격 모션 충전 연동이 내장된 대형 다음버튼 -->
+      <button id="modal-next-btn" class="relative overflow-hidden w-full py-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 font-extrabold text-lg rounded-xl transition-all shadow-md select-none">
+        <!-- 모션 충전 진행 표시기 -->
+        <div id="modal-next-charge" class="absolute left-0 top-0 h-full bg-white/20 transition-all duration-100" style="width: 0%"></div>
+        <span id="modal-next-text" class="relative z-10">다음 비즈니스 단계로!</span>
+      </button>
+      
+      <!-- 모션 가이드 서브텍스트 -->
+      <p id="modal-gesture-guide" class="text-xs text-indigo-300 font-bold mt-2 h-4">중앙 아래에 손을 올리면 자동으로 게이지가 채워집니다!</p>
+    </div>
+  </div>
+
+  <!-- 오디오 및 논리 엔진 스크립트 -->
+  <script>
+    // --- Web Audio API 사운드 효과 ---
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    function playSound(type) {
+      try {
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        
+        if (type === 'beep') {
+          osc.frequency.setValueAtTime(480, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.08);
+        } else if (type === 'success') {
+          osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C
+          osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.08); // E
+          osc.frequency.setValueAtTime(783.99, audioCtx.currentTime + 0.16); // G
+          gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.4);
+        } else if (type === 'warn') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(160, audioCtx.currentTime);
+          osc.frequency.linearRampToValueAtTime(70, audioCtx.currentTime + 0.3);
+          gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.3);
+        } else if (type === 'click') {
+          osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.05);
+        }
+      } catch (e) {
+        console.warn("Audio error: ", e);
+      }
+    }
+
+    // --- 게임 기본 데이터 및 시나리오 허브 ---
+    const GAME_STATE = {
+      started: false, // 게임 시작 대기 여부
+      round: 1,
+      assets: 100,
+      earthHealth: 100,
+      history: [],
+      isGameOver: false,
+      selectedInRound: null,
+      isCoolingDown: false, // 새로운 라운드 진입 시 입력 방지 락 플래그
+      cooldownTimer: null,
+      cooldownSeconds: 0
+    };
+
+    // 총 5라운드 분량의 시나리오 구성집
+    const SCENARIOS = {
+      1: {
+        title: "AI 대박! 과열된 데이터센터",
+        desc: "우리가 개발한 이미지 생성 AI가 전 세계 대유행을 탑니다! 폭주하는 접속량으로 서버실 가열 온도 비상 경고가 떨어졌습니다.",
+        a: {
+          title: "가성비 화력 에어컨 가동!",
+          desc: "화력발전 전력을 한가득 가져와 초강력 실외 에어컨을 풀회전합니다. 당장 열은 식히지만 하늘에 이산화탄소를 난사합니다.",
+          deltaAsset: 50,
+          deltaEarth: -30,
+          story: "에어컨을 터보 가동해 서버를 완벽히 지키고 단기간에 초고액 수익을 수확했습니다! 그러나 이로 인해 인근 대기 기후 관측소가 붉은색 비상선으로 치달았습니다."
+        },
+        b: {
+          title: "친환경 고효율 수랭 시스템 연구!",
+          desc: "서버 처리속도를 잠시 제한하고, 환경 친화 수랭식 액침형 냉각 장치 설치에 착수합니다. 연구 인프라 확보 자금이 일시 출혈됩니다.",
+          deltaAsset: -30,
+          deltaEarth: 10,
+          story: "서버 점검으로 동접 유저들은 불만을 터뜨렸지만, 탄소 배출량을 전면 방어하며 친환경 테크 친화형 기술로 소셜 벤처 인증을 성공적으로 받았습니다!"
+        }
+      },
+      2: {
+        "A": {
+          title: "기후 경보와 정부 특별 제재령",
+          desc: "대기 온난화 기여 비판이 정점에 달했습니다. 규제 수단을 가동하려는 각국 규제 기관들과 연합 환경 운동가들의 압박이 커집니다.",
+          a: {
+            title: "법적 소송 전담단 꾸려 버티기!",
+            desc: "글로벌 테크 소송 특화 변호팀을 전원 고용해 법의 빈틈을 찾으며 현재 환경오염 유발 공장을 연장 유지합니다.",
+            deltaAsset: -30,
+            deltaEarth: -20,
+            story: "소송 장기화로 자금이 크게 녹아내린 가운데, 친환경 소비층 유저들이 '이 회사 서비스는 쓰지 맙시다'라며 탈퇴 운동에 나서고 맙니다."
+          },
+          b: {
+            title: "전격 사죄 및 대형 숲 기부 서약!",
+            desc: "잘못을 반성하고 기후 재생 재단에 긴급 기부금 50억을 헌납합니다. 동시에 신에너지 기반 전력 확보 구상에 들어섭니다.",
+            deltaAsset: -50,
+            deltaEarth: 20,
+            story: "보유 자산은 크게 격감했으나 '도전정신을 갖추고 기후 변화에 성실히 책임지는 청소년 IT 기업'으로 대대적으로 홍보되어 가치 가입자가 대폭 늘어납니다."
+          }
+        },
+        "B": {
+          title: "착한 스타트업 신드롬과 거액 투자 유치",
+          desc: "지속가능한 개발을 실천하는 선행 기업 이미지로 부상했습니다. ESG 투자 펀드 연합으로부터 80억 상당의 대형 파트너십 제안이 도착합니다.",
+          a: {
+            title: "성능 중심 컴퓨터 풀증설!",
+            desc: "획득한 기금을 최고의 인공지능 슈퍼컴 증설에 아낌없이 투자합니다. 자금 회수는 신속하나 탄소 발생량이 교묘하게 늘어납니다.",
+            deltaAsset: 60,
+            deltaEarth: -10,
+            story: "전설적인 생성 성능을 뽑아내 기업 가치는 천정부지로 치솟았으나, 장비들이 집어삼키는 냉각 전력 소요량이 서서히 대지를 더럽힙니다."
+          },
+          b: {
+            title: "자연 자급자족 넷제로 센터 완공!",
+            desc: "기금을 털어 전력을 전면 자체 풍력 및 태양광 에너지로 전환하고 자연 바람을 냉각에 녹여 쓰는 세계 유일의 탄소제로 빌딩을 구축합니다.",
+            deltaAsset: -10,
+            deltaEarth: 30,
+            story: "혁신 아이콘에 안착합니다! 전 세계가 우리의 ESG 기술 가치를 지켜보고 표준으로 격상하면서 다른 기술 대기업들의 특허 사용료 문의가 쇄도합니다."
+          }
+        }
+      },
+      3: {
+        title: "식재료의 눈물: 산더미 같은 급식실 잔반 대란",
+        desc: "매일 수만 명이 식사하는 대형 급식 시설에서 남은 반찬 배출량이 한계에 도달했습니다. 지역 환경 감시관으로부터 경고 조치가 떨어졌습니다.",
+        a: {
+          title: "초저가 소각 가동 처리기 설치!",
+          desc: "음식 잔반을 모아 고화력 고온 소각로에서 한 번에 태워 부피를 축소시킵니다. 비용은 저렴하지만 심각한 냄새와 유독가스가 배출됩니다.",
+          deltaAsset: -10,
+          deltaEarth: -25,
+          story: "지저분한 음식 폐기물은 빠르게 처리했으나, 교실 근방까지 시커먼 연기와 악취가 유입되어 탄소배출 부담금이 가중 부과되었습니다!"
+        },
+        b: {
+          title: "AI 잔반 스캔 솔루션 구축!",
+          desc: "식판을 자동으로 스캔하는 고속 카메라 기기를 설치합니다. 학생들이 선호하지 않는 잔반 데이터를 정밀 추적해 발주량을 최적화합니다.",
+          deltaAsset: -30,
+          deltaEarth: 20,
+          story: "인공지능이 분석한 식자재 데이터를 통해 다가올 식재료 주간 주문량을 스스로 45% 저감시켜 버려지는 유기 자원을 원천 감축해 냈습니다!"
+        }
+      },
+      4: {
+        title: "스마트 에너지: 새는 빌딩 에너지를 잡아라",
+        desc: "지사 오피스 빌딩에서 불필요한 심야 난방 가동과 냉방 낭비로 전기 계량기가 비정상적인 기세로 회전하고 있습니다.",
+        a: {
+          title: "단순히 난방 최대 수동 강행!",
+          desc: "직원들의 업무 생산성 확보를 위해 온도 정밀 제어는 무시하고, 모든 냉난방 공조기를 최대출력으로 24시간 내내 틀어놓습니다.",
+          deltaAsset: 20,
+          deltaEarth: -30,
+          story: "업무 생산성은 일시 지켰지만, 아무도 없는 늦은 새벽까지 텅 빈 강당에 고출력 전력을 마구 소모하여 환경 자본 징벌세 폭탄이 부과되었습니다."
+        },
+        b: {
+          title: "AI 재실-날씨 예측 조화기 설치!",
+          desc: "재실 현황을 체크하는 인공지능 공간 카메라와 일기예보 AI를 동기화하여 방안의 온도와 온수, 환기를 지능적으로 정밀 최적화합니다.",
+          deltaAsset: -25,
+          deltaEarth: 25,
+          story: "인체 감지 레이더 기반 그린 관제 시스템 덕분에 월간 전력 소모를 40% 이상 감축하며 최첨단 에코 오피스 최우수 표준 건물에 안착했습니다!"
+        }
+      },
+      5: {
+        title: "최종 통보: 국제 기후 정상회의 선별 평가",
+        desc: "마침내 글로벌 테크 기업들의 ESG 규정 준수 검사 기일이 다가왔습니다. 지구를 구하면서 생존한 참된 강자만 시장 독점 자격을 얻습니다.",
+        a: {
+          title: "단기 수익성 위주 초고속 가속!",
+          desc: "환경 개선 투자를 무시하고 잔여 인프라를 최대치로 당겨 무한 서비스 성능 위주 마케팅으로 승부를 던집니다.",
+          deltaAsset: 40,
+          deltaEarth: -25,
+          story: "한때 가파른 자산 그래프를 그리며 환영받았지만, 저탄소 배출 허용량 벌금 징계 한도치를 초과하여 수만 명의 사용자들 앞에서 불명예 규제를 안게 됩니다."
+        },
+        b: {
+          title: "고속 경량화 그린 AI 기술 혁신!",
+          desc: "알고리즘의 불필요한 레이어를 극단적으로 덜어내 연산 효율을 50%나 경감한 혁신 저비용 'Green AI' 기법을 탑재시킵니다.",
+          deltaAsset: 10,
+          deltaEarth: 30,
+          story: "세계 유일의 고효율 저에너지 그린 표준 제어에 골인했습니다! 전 세계 친환경 기구와 글로벌 플랫폼 기업들이 협업 러브콜을 경쟁적으로 띄워옵니다."
+        }
+      }
+    };
+
+    // --- 게임 스타트 액션 (헤더 및 배너를 수동으로 노출시킴으로써 딜레이 오류 해결) ---
+    function triggerStartGame() {
+      GAME_STATE.started = true;
+      playSound('success');
+      
+      const startScreen = document.getElementById('start-screen');
+      startScreen.classList.add('opacity-0', 'pointer-events-none');
+      
+      // 도전 성공 시 헤더 및 배너 슬라이딩 노출
+      document.getElementById('game-header').classList.remove('hidden');
+      document.getElementById('scenario-banner').classList.remove('hidden');
+      
+      // 시작 직후 첫 라운드 쿨다운 발동
+      startCooldown();
+    }
+
+    function startGameManual() {
+      if (GAME_STATE.started) return;
+      triggerStartGame();
+    }
+
+    // --- 쿨다운 안전 잠금 시스템 (3초 동안 입력 무시 및 카운트다운) ---
+    function startCooldown() {
+      GAME_STATE.isCoolingDown = true;
+      GAME_STATE.cooldownSeconds = 3;
+      resetGauges();
+
+      if (GAME_STATE.cooldownTimer) clearInterval(GAME_STATE.cooldownTimer);
+
+      updateCooldownUI();
+
+      GAME_STATE.cooldownTimer = setInterval(() => {
+        GAME_STATE.cooldownSeconds--;
+        if (GAME_STATE.cooldownSeconds <= 0) {
+          clearInterval(GAME_STATE.cooldownTimer);
+          GAME_STATE.isCoolingDown = false;
+          playSound('success');
+          
+          // 정상 모드 멘트로 가이드 복구
+          const guide = document.getElementById('gesture-guide');
+          guide.innerText = "카메라 화면 좌/우 영역 안에서 손을 올리고 1.5초 동안 버티세요!";
+          guide.className = "text-sm md:text-lg font-black text-indigo-300";
+        } else {
+          updateCooldownUI();
+        }
+      }, 1000);
+    }
+
+    function updateCooldownUI() {
+      playSound('beep');
+      const guideText = document.getElementById('gesture-guide');
+      guideText.innerText = `⏳ 선택지가 변경되었습니다. 내용을 신중하게 읽어보세요! [선택 잠금 해제까지 ${GAME_STATE.cooldownSeconds}초]`;
+      guideText.className = "text-sm md:text-lg font-black text-yellow-400 animate-pulse";
+    }
+
+    // --- UI 그리기 허브 ---
+    function updateDashboard() {
+      const assetPercent = Math.max(0, Math.min(100, GAME_STATE.assets));
+      document.getElementById('asset-text').innerText = `${GAME_STATE.assets}억`;
+      document.getElementById('asset-bar').style.width = `${assetPercent}%`;
+      
+      if (GAME_STATE.assets > 60) {
+        document.getElementById('asset-bar').className = "bg-gradient-to-r from-yellow-500 to-amber-400 h-full transition-all duration-500";
+      } else if (GAME_STATE.assets > 30) {
+        document.getElementById('asset-bar').className = "bg-gradient-to-r from-amber-500 to-orange-400 h-full transition-all duration-500";
+      } else {
+        document.getElementById('asset-bar').className = "bg-gradient-to-r from-red-600 to-orange-500 h-full transition-all duration-500 animate-pulse";
+      }
+
+      const earthPercent = Math.max(0, Math.min(100, GAME_STATE.earthHealth));
+      document.getElementById('earth-text').innerText = `${GAME_STATE.earthHealth}%`;
+      document.getElementById('earth-bar').style.width = `${earthPercent}%`;
+      
+      if (GAME_STATE.earthHealth > 60) {
+        document.getElementById('earth-bar').className = "bg-gradient-to-r from-emerald-500 to-teal-400 h-full transition-all duration-500";
+      } else if (GAME_STATE.earthHealth > 30) {
+        document.getElementById('earth-bar').className = "bg-gradient-to-r from-yellow-500 to-amber-400 h-full transition-all duration-500";
+      } else {
+        document.getElementById('earth-bar').className = "bg-gradient-to-r from-red-600 to-red-500 h-full transition-all duration-500 animate-pulse";
+      }
+    }
+
+    function loadRound() {
+      let currentScen;
+      if (GAME_STATE.round === 1) {
+        currentScen = SCENARIOS[1];
+      } else if (GAME_STATE.round === 2) {
+        const lastChoice = GAME_STATE.history[0];
+        currentScen = SCENARIOS[2][lastChoice];
+      } else if (GAME_STATE.round === 3) {
+        currentScen = SCENARIOS[3];
+      } else if (GAME_STATE.round === 4) {
+        currentScen = SCENARIOS[4];
+      } else if (GAME_STATE.round === 5) {
+        currentScen = SCENARIOS[5];
+      }
+
+      document.getElementById('round-badge').innerText = `ROUND ${GAME_STATE.round}`;
+      document.getElementById('scenario-title').innerText = currentScen.title;
+      document.getElementById('scenario-desc').innerText = currentScen.desc;
+
+      document.getElementById('option-a-title').innerText = currentScen.a.title;
+      document.getElementById('option-a-desc').innerText = currentScen.a.desc;
+      document.getElementById('effect-a-asset').innerText = `💰 자산 ${currentScen.a.deltaAsset >= 0 ? '+' : ''}${currentScen.a.deltaAsset}억`;
+      document.getElementById('effect-a-earth').innerText = `🌍 지구수명 ${currentScen.a.deltaEarth >= 0 ? '+' : ''}${currentScen.a.deltaEarth}%`;
+
+      document.getElementById('option-b-title').innerText = currentScen.b.title;
+      document.getElementById('option-b-desc').innerText = currentScen.b.desc;
+      document.getElementById('effect-b-asset').innerText = `💰 자산 ${currentScen.b.deltaAsset >= 0 ? '+' : ''}${currentScen.b.deltaAsset}억`;
+      document.getElementById('effect-b-earth').innerText = `🌍 지구수명 ${currentScen.b.deltaEarth >= 0 ? '+' : ''}${currentScen.b.deltaEarth}%`;
+
+      resetGauges();
+      
+      // 라운드가 로드될 때 안전 대기 작동
+      if (GAME_STATE.started) {
+        startCooldown();
+      }
+    }
+
+    // 결과 알림 모달 호출 함수 (가시적이고 인터랙티브한 카드 스타일 렌더링)
+    function showModal(title, desc, deltaAsset, deltaEarth, isFinal = false) {
+      document.getElementById('modal-title').innerText = title;
+      document.getElementById('modal-desc').innerText = desc;
+      
+      const assetCard = document.getElementById('modal-asset-card');
+      const assetArrow = document.getElementById('modal-asset-arrow');
+      const assetEl = document.getElementById('modal-delta-asset');
+      const assetStatus = document.getElementById('modal-asset-status');
+
+      const earthCard = document.getElementById('modal-earth-card');
+      const earthArrow = document.getElementById('modal-earth-arrow');
+      const earthEl = document.getElementById('modal-delta-earth');
+      const earthStatus = document.getElementById('modal-earth-status');
+
+      // 1. 기업 자산 카드 스타일 처리
+      assetEl.innerText = `${Math.abs(deltaAsset)}억`;
+      if (deltaAsset >= 0) {
+        assetCard.className = "rounded-2xl p-4 border border-yellow-500/40 bg-yellow-500/10 flex flex-col items-center justify-center transition-all duration-300 shadow-[0_0_15px_rgba(234,179,8,0.15)]";
+        assetArrow.innerText = "▲";
+        assetArrow.className = "text-yellow-400 text-2xl font-black animate-bounce";
+        assetEl.className = "text-3xl md:text-5xl font-black text-yellow-400 tracking-tight drop-shadow";
+        assetStatus.innerText = "수익 증가";
+        assetStatus.className = "text-[10px] md:text-xs font-black mt-1 px-2.5 py-1 rounded-full bg-yellow-500/20 text-yellow-300 border border-yellow-500/30";
+      } else {
+        assetCard.className = "rounded-2xl p-4 border border-red-500/40 bg-red-500/10 flex flex-col items-center justify-center transition-all duration-300 shadow-[0_0_15px_rgba(239,68,68,0.15)]";
+        assetArrow.innerText = "▼";
+        assetArrow.className = "text-red-400 text-2xl font-black animate-pulse";
+        assetEl.className = "text-3xl md:text-5xl font-black text-red-400 tracking-tight drop-shadow";
+        assetStatus.innerText = "연구 지출";
+        assetStatus.className = "text-[10px] md:text-xs font-black mt-1 px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30";
+      }
+
+      // 2. 지구 수명 카드 스타일 처리
+      earthEl.innerText = `${Math.abs(deltaEarth)}%`;
+      if (deltaEarth >= 0) {
+        earthCard.className = "rounded-2xl p-4 border border-emerald-500/40 bg-emerald-500/10 flex flex-col items-center justify-center transition-all duration-300 shadow-[0_0_15px_rgba(16,185,129,0.15)]";
+        earthArrow.innerText = "▲";
+        earthArrow.className = "text-emerald-400 text-2xl font-black animate-bounce";
+        earthEl.className = "text-3xl md:text-5xl font-black text-emerald-400 tracking-tight drop-shadow";
+        earthStatus.innerText = "지구 회복";
+        earthStatus.className = "text-[10px] md:text-xs font-black mt-1 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+      } else {
+        earthCard.className = "rounded-2xl p-4 border border-red-500/40 bg-red-500/10 flex flex-col items-center justify-center transition-all duration-300 shadow-[0_0_15px_rgba(239,68,68,0.15)]";
+        earthArrow.innerText = "▼";
+        earthArrow.className = "text-red-400 text-2xl font-black animate-pulse";
+        earthEl.className = "text-3xl md:text-5xl font-black text-red-400 tracking-tight drop-shadow";
+        earthStatus.innerText = "환경 파괴";
+        earthStatus.className = "text-[10px] md:text-xs font-black mt-1 px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30";
+      }
+
+      // 충전 원격 진행률 초기화
+      activeNextVal = 0;
+      const nextChargeBar = document.getElementById('modal-next-charge');
+      if (nextChargeBar) nextChargeBar.style.width = '0%';
+      document.getElementById('modal-gesture-guide').innerText = "중앙 아래에 손을 올리면 자동으로 게이지가 채워집니다!";
+      document.getElementById('modal-gesture-guide').className = "text-xs text-indigo-300 font-bold mt-2";
+
+      const nextBtn = document.getElementById('modal-next-btn');
+      const nextBtnText = document.getElementById('modal-next-text');
+
+      if (isFinal) {
+        nextBtnText.innerText = "최종 결과 성적표 확인";
+        document.getElementById('modal-icon').innerText = "🏆";
+        nextBtn.onclick = () => {
+          playSound('click');
+          closeModal();
+          triggerEnding();
+        };
+      } else {
+        nextBtnText.innerText = "다음 비즈니스 단계로!";
+        document.getElementById('modal-icon').innerText = deltaEarth < 0 ? "⚠️" : "🍀";
+        nextBtn.onclick = () => {
+          playSound('click');
+          closeModal();
+          GAME_STATE.round++;
+          loadRound();
+        };
+      }
+
+      const container = document.getElementById('modal-container');
+      const content = document.getElementById('modal-content');
+      container.classList.remove('opacity-0', 'pointer-events-none');
+      content.classList.remove('scale-90');
+      content.classList.add('scale-100');
+    }
+
+    function closeModal() {
+      activeNextVal = 0;
+      const nextChargeBar = document.getElementById('modal-next-charge');
+      if (nextChargeBar) nextChargeBar.style.width = '0%';
+
+      const container = document.getElementById('modal-container');
+      const content = document.getElementById('modal-content');
+      container.classList.add('opacity-0', 'pointer-events-none');
+      content.classList.remove('scale-100');
+      content.classList.add('scale-90');
+    }
+
+    function selectOptionManual(option) {
+      if (GAME_STATE.isGameOver || GAME_STATE.isCoolingDown) return;
+      playSound('click');
+      processSelection(option);
+    }
+
+    function processSelection(option) {
+      let currentScen;
+      if (GAME_STATE.round === 1) {
+        currentScen = SCENARIOS[1];
+      } else if (GAME_STATE.round === 2) {
+        const lastChoice = GAME_STATE.history[0];
+        currentScen = SCENARIOS[2][lastChoice];
+      } else if (GAME_STATE.round === 3) {
+        currentScen = SCENARIOS[3];
+      } else if (GAME_STATE.round === 4) {
+        currentScen = SCENARIOS[4];
+      } else if (GAME_STATE.round === 5) {
+        currentScen = SCENARIOS[5];
+      }
+
+      const selected = currentScen[option.toLowerCase()];
+      
+      GAME_STATE.assets += selected.deltaAsset;
+      GAME_STATE.earthHealth += selected.deltaEarth;
+      GAME_STATE.history.push(option);
+
+      if (GAME_STATE.assets < 0) GAME_STATE.assets = 0;
+      if (GAME_STATE.earthHealth < 0) GAME_STATE.earthHealth = 0;
+      if (GAME_STATE.earthHealth > 100) GAME_STATE.earthHealth = 100;
+
+      updateDashboard();
+
+      if (selected.deltaEarth < 0) {
+        playSound('warn');
+      } else {
+        playSound('success');
+      }
+
+      const isFinal = GAME_STATE.round === 5; // 5라운드 완결
+      showModal(
+        `${option === 'A' ? '선택 A' : '선택 B'} 집행 결과`,
+        selected.story,
+        selected.deltaAsset,
+        selected.deltaEarth,
+        isFinal
+      );
+    }
+
+    function triggerEnding() {
+      GAME_STATE.isGameOver = true;
+      let endingTitle = "";
+      let endingDesc = "";
+      let endingIcon = "";
+      let bgStyle = "";
+
+      if (GAME_STATE.earthHealth <= 20) {
+        endingIcon = "🌋";
+        endingTitle = "엔딩: 뜨거워진 디스토피아";
+        endingDesc = "기업 자산 축적에만 기치를 둔 결과 지구의 대기 오염 상태가 악화되고 데이터 전력망이 마비되었습니다. 우리 기업 또한 격렬한 규제 제재로 인해 파산 처분을 받게 되었습니다.";
+        bgStyle = "bg-gradient-to-r from-red-950 via-slate-900 to-red-950";
+      } else if (GAME_STATE.assets <= 0) {
+        endingIcon = "💸";
+        endingTitle = "엔딩: 착하지만 망해버린 유니콘";
+        endingDesc = "지구를 완벽히 회복시키는 것엔 열중했으나, 회사 보유액이 바닥나 월세조차 낼 자산이 남아있지 않습니다. 비즈니스 수익성이 동반되지 않으면 착함 또한 물거품이 됨을 절감합니다.";
+        bgStyle = "bg-gradient-to-r from-slate-900 via-orange-950 to-slate-900";
+      } else {
+        endingIcon = "🦄";
+        endingTitle = "엔딩: ESG 친환경 기술 거물 유니콘!";
+        endingDesc = `눈부신 조화입니다! 지구 생존율(${GAME_STATE.earthHealth}%)을 완벽한 방어선 내로 수호함과 더불어, 순수 자산(${GAME_STATE.assets}억)까지 최대로 도약시켜 전 세계 친환경 IT 분야 1위에 올랐습니다!`;
+        bgStyle = "bg-gradient-to-r from-emerald-950 via-slate-900 to-emerald-950";
+      }
+
+      const modalCont = document.getElementById('modal-content');
+      modalCont.className = `${bgStyle} border-2 border-indigo-500 rounded-3xl p-8 max-w-lg w-full text-center transition-all duration-300 shadow-2xl relative overflow-hidden`;
+
+      document.getElementById('modal-icon').innerText = endingIcon;
+      document.getElementById('modal-title').innerText = endingTitle;
+      document.getElementById('modal-title').className = "text-2xl font-black text-indigo-300 mb-4";
+      document.getElementById('modal-desc').innerText = endingDesc;
+
+      // 최종 엔딩용 누적 최종 점수 표기 카드 업데이트
+      document.getElementById('modal-asset-card').className = "rounded-2xl p-4 border border-yellow-500/30 bg-yellow-500/15 flex flex-col items-center justify-center transition-all duration-300 shadow-lg";
+      document.getElementById('modal-asset-arrow').innerText = "💰";
+      document.getElementById('modal-asset-arrow').className = "text-xl md:text-2xl";
+      document.getElementById('modal-delta-asset').innerText = `${GAME_STATE.assets}억`;
+      document.getElementById('modal-delta-asset').className = "text-3xl md:text-4xl font-black text-yellow-400";
+      document.getElementById('modal-asset-status').innerText = "최종 자산";
+      document.getElementById('modal-asset-status').className = "text-[10px] md:text-xs font-black mt-1 px-2.5 py-1 rounded-full bg-yellow-500/20 text-yellow-300 border border-yellow-500/30";
+
+      document.getElementById('modal-earth-card').className = "rounded-2xl p-4 border border-emerald-500/30 bg-emerald-500/15 flex flex-col items-center justify-center transition-all duration-300 shadow-lg";
+      document.getElementById('modal-earth-arrow').innerText = "🌍";
+      document.getElementById('modal-earth-arrow').className = "text-xl md:text-2xl";
+      document.getElementById('modal-delta-earth').innerText = `${GAME_STATE.earthHealth}%`;
+      document.getElementById('modal-delta-earth').className = "text-3xl md:text-4xl font-black text-emerald-400";
+      document.getElementById('modal-earth-status').innerText = "최종 지구수명";
+      document.getElementById('modal-earth-status').className = "text-[10px] md:text-xs font-black mt-1 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+
+      document.getElementById('modal-gesture-guide').innerText = "모션 시뮬레이터 프로그램이 종료되었습니다.";
+      document.getElementById('modal-gesture-guide').className = "text-xs text-indigo-400 font-bold mt-2";
+
+      const nextBtn = document.getElementById('modal-next-btn');
+      const nextBtnText = document.getElementById('modal-next-text');
+      nextBtnText.innerText = "🔄 타이쿤 다시 시작하기";
+      nextBtn.className = "relative overflow-hidden w-full py-3.5 bg-gradient-to-r from-indigo-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 font-bold rounded-xl transition-all shadow-md";
+      nextBtn.onclick = () => {
+        playSound('click');
+        location.reload();
+      };
+
+      const container = document.getElementById('modal-container');
+      container.classList.remove('opacity-0', 'pointer-events-none');
+    }
+
+
+    // --- MediaPipe 손 감지 & 선택 연동 메인 엔진 ---
+    const videoElement = document.getElementById('webcam');
+    const canvasElement = document.getElementById('canvas-output');
+    const canvasCtx = canvasElement.getContext('2d');
+    const cameraLoading = document.getElementById('camera-loading');
+    const cameraError = document.getElementById('camera-error');
+
+    let activeStartVal = 0; // 시작 버튼 충전율
+    let activeNextVal = 0; // 모달 다음버튼 원격 충전율
+    let activeAVal = 0; 
+    let activeBVal = 0; 
+    const MAX_CHARGE = 100;
+    const CHARGE_SPEED = 2.2; 
+    let isCamMuted = false;
+
+    // 게이지 그리기 인터페이스
+    function setGaugePercent(option, percent) {
+      const circle = document.getElementById(`gauge-${option.toLowerCase()}`);
+      if (!circle) return;
+      
+      let maxDash = 144.5; // Default r=23
+      if (option === 'START') {
+        maxDash = 502.6; // r=80인 둘레길이 (2 * Math.PI * 80)
+      }
+      const strokeOffset = maxDash - (maxDash * percent) / 100;
+      circle.style.strokeDashoffset = strokeOffset;
+    }
+
+    function resetGauges() {
+      activeAVal = 0;
+      activeBVal = 0;
+      activeStartVal = 0;
+      activeNextVal = 0;
+      setGaugePercent('A', 0);
+      setGaugePercent('B', 0);
+      setGaugePercent('START', 0);
+      const nextChargeBar = document.getElementById('modal-next-charge');
+      if (nextChargeBar) nextChargeBar.style.width = '0%';
+    }
+
+    // 미디어파이프 분석 메인 루프
+    function onResults(results) {
+      cameraLoading.classList.add('hidden');
+
+      canvasElement.width = videoElement.videoWidth || 640;
+      canvasElement.height = videoElement.videoHeight || 480;
+
+      canvasCtx.save();
+      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+      
+      const isModalOpen = !document.getElementById('modal-container').classList.contains('opacity-0');
+      
+      let detectedInA = false;
+      let detectedInB = false;
+      let detectedInCenter = false;
+      let detectedInModalNext = false; // 결과창 다음단계 원격 감지용 플래그
+
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        for (const landmarks of results.multiHandLandmarks) {
+          // 스켈레톤 라인 오버레이 렌더링
+          drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: '#6366f1', lineWidth: 4});
+          drawLandmarks(canvasCtx, landmarks, {color: '#14b8a6', lineWidth: 1, radius: 5});
+
+          const handX = landmarks[0].x; 
+          const handY = landmarks[0].y; 
+          
+          if (isModalOpen) {
+            // 결과창 모달 활성화 시: 중앙 영역 아래쪽(y좌표가 큰 구역)에 손을 대면 감지
+            if (handX >= 0.35 && handX <= 0.65 && handY >= 0.4) {
+              detectedInModalNext = true;
+            }
+          } else if (!GAME_STATE.started) {
+            // 게임 시작 전: 중앙 근처 (0.35 ~ 0.65)에 손이 놓여있는지 감지
+            if (handX >= 0.35 && handX <= 0.65) {
+              detectedInCenter = true;
+            }
+          } else {
+            // 본 게임 작동 시: 좌우 분리 센서 구동
+            if (handX < 0.45) { // 미러 기준 우측 영역 = B 카드
+              detectedInB = true;
+            } else if (handX > 0.55) { // 미러 기준 좌측 영역 = A 카드
+              detectedInA = true;
+            }
+          }
+        }
+      }
+
+      // [개선] TDZ 방지를 위해 overlay DOM 탐색 변수를 스코프 상단에 조기 선언 및 보장
+      const overlayTextA = document.getElementById('overlay-text-a');
+      const overlaySubA = document.getElementById('overlay-sub-a');
+      const overlayTextB = document.getElementById('overlay-text-b');
+      const overlaySubB = document.getElementById('overlay-sub-b');
+
+      // 결과창 모달 다음단계 원격 충전 연동부
+      if (isModalOpen) {
+        if (GAME_STATE.isGameOver) {
+          canvasCtx.restore();
+          return; // 게임오버 시에는 대기 차단
+        }
+
+        const nextChargeBar = document.getElementById('modal-next-charge');
+        const modalGestureGuide = document.getElementById('modal-gesture-guide');
+
+        if (detectedInModalNext) {
+          activeNextVal += CHARGE_SPEED;
+          playSound('beep');
+          if (nextChargeBar) nextChargeBar.style.width = `${activeNextVal}%`;
+          if (modalGestureGuide) {
+            modalGestureGuide.innerText = `🔥 다음 단계 로딩 중... ${Math.round(activeNextVal)}%`;
+            modalGestureGuide.className = "text-xs text-yellow-400 font-black animate-pulse mt-2";
+          }
+        } else {
+          activeNextVal = Math.max(0, activeNextVal - 1.5);
+          if (nextChargeBar) nextChargeBar.style.width = `${activeNextVal}%`;
+          if (modalGestureGuide) {
+            modalGestureGuide.innerText = "중앙 아래에 손을 올리면 자동으로 게이지가 채워집니다!";
+            modalGestureGuide.className = "text-xs text-indigo-300 font-bold mt-2";
+          }
+        }
+
+        if (activeNextVal >= MAX_CHARGE) {
+          activeNextVal = 0;
+          if (nextChargeBar) nextChargeBar.style.width = '0%';
+          document.getElementById('modal-next-btn').click(); // 원격 트리거 실행
+        }
+
+        canvasCtx.restore();
+        return;
+      }
+
+      // 1. 게임 실행 대기 중 감지
+      if (!GAME_STATE.started) {
+        const startGaugeText = document.getElementById('start-gauge-text');
+        if (detectedInCenter) {
+          activeStartVal += CHARGE_SPEED;
+          playSound('beep');
+          startGaugeText.innerText = `🔥 인식 완료! 에너지 증폭 중... ${Math.round(activeStartVal)}%`;
+          startGaugeText.className = "text-xs font-black text-indigo-400 animate-pulse mt-4";
+        } else {
+          activeStartVal = Math.max(0, startGaugeText.innerText === "대기 중..." ? 0 : startGaugeText.innerText ? activeStartVal - 1.5 : 0);
+          startGaugeText.innerText = activeStartVal > 0 ? `대기 상태로 회복 중... ${Math.round(activeStartVal)}%` : "대기 중...";
+          startGaugeText.className = "text-xs font-black text-indigo-300 mt-4";
+        }
+        
+        setGaugePercent('START', startGaugeText.innerText === "대기 중..." ? 0 : activeStartVal);
+        
+        if (activeStartVal >= MAX_CHARGE) {
+          resetGauges();
+          triggerStartGame();
+        }
+        
+        canvasCtx.restore();
+        return;
+      }
+
+      // 2. 입력 제한 안전 쿨다운 실행 중이라면 감지 무시
+      if (GAME_STATE.isCoolingDown) {
+        // 손 동작 흔적 지워줌
+        document.getElementById('card-a').classList.remove('neon-glow-a', 'bg-red-950/25');
+        document.getElementById('card-b').classList.remove('neon-glow-b', 'bg-teal-950/25');
+        
+        if (overlayTextA) overlayTextA.className = "text-[12rem] md:text-[16rem] font-black text-red-500/5 transition-all duration-300 scale-100 select-none";
+        if (overlaySubA) overlaySubA.className = "text-xs font-black text-red-400 opacity-0 bg-red-950/0 px-3 py-1 rounded-full scale-100";
+        if (overlayTextB) overlayTextB.className = "text-[12rem] md:text-[16rem] font-black text-teal-500/5 transition-all duration-300 scale-100 select-none";
+        if (overlaySubB) overlaySubB.className = "text-xs font-black text-teal-400 opacity-0 bg-teal-950/0 px-3 py-1 rounded-full scale-100";
+        
+        setGaugePercent('A', 0);
+        setGaugePercent('B', 0);
+        canvasCtx.restore();
+        return;
+      }
+
+      // 3. 본 게임 돌입 후 좌우 모션 연산
+      if (detectedInA) {
+        activeAVal += CHARGE_SPEED;
+        activeBVal = Math.max(0, activeBVal - CHARGE_SPEED * 1.5);
+        playSound('beep');
+        
+        // 카드 발광 네온 스타일 부여
+        document.getElementById('card-a').classList.add('neon-glow-a', 'bg-red-950/25');
+        document.getElementById('card-b').classList.remove('neon-glow-b', 'bg-teal-950/25');
+        document.getElementById('gesture-guide').innerText = `🔥 선택 A 고속 정렬 중: ${Math.round(activeAVal)}%`;
+        document.getElementById('gesture-guide').className = "text-xs font-black text-red-400 animate-pulse";
+
+        // 글자 피드백
+        overlayTextA.className = "text-[15rem] md:text-[21rem] font-black text-red-500/50 drop-shadow-[0_0_35px_rgba(239,68,68,0.95)] scale-110 transition-all duration-150 select-none";
+        overlaySubA.className = "text-xs font-black text-red-300 opacity-100 bg-red-950/90 px-4 py-1.5 rounded-full border border-red-500/50 scale-105 animate-bounce";
+        
+        overlayTextB.className = "text-8xl md:text-[10rem] font-black text-teal-500/5 transition-all duration-200 scale-90 select-none";
+        overlaySubB.className = "text-xs font-black text-teal-400 opacity-0 bg-teal-950/0 px-3 py-1 rounded-full scale-100";
+      } else if (detectedInB) {
+        activeBVal += CHARGE_SPEED;
+        activeAVal = Math.max(0, activeAVal - CHARGE_SPEED * 1.5);
+        playSound('beep');
+
+        document.getElementById('card-b').classList.add('neon-glow-b', 'bg-teal-950/25');
+        document.getElementById('card-a').classList.remove('neon-glow-a', 'bg-red-950/25');
+        document.getElementById('gesture-guide').innerText = `🔥 선택 B 고속 정렬 중: ${Math.round(activeBVal)}%`;
+        document.getElementById('gesture-guide').className = "text-xs font-black text-teal-400 animate-pulse";
+
+        // 글자 피드백
+        overlayTextB.className = "text-[15rem] md:text-[21rem] font-black text-teal-500/50 drop-shadow-[0_0_35px_rgba(20,184,166,0.95)] scale-110 transition-all duration-150 select-none";
+        overlaySubB.className = "text-xs font-black text-teal-300 opacity-100 bg-teal-950/90 px-4 py-1.5 rounded-full border border-teal-500/50 scale-105 animate-bounce";
+        
+        overlayTextA.className = "text-8xl md:text-[10rem] font-black text-red-500/5 transition-all duration-200 scale-90 select-none";
+        overlaySubA.className = "text-xs font-black text-red-400 opacity-0 bg-red-950/0 px-3 py-1 rounded-full scale-100";
+      } else {
+        activeAVal = Math.max(0, activeAVal - 1.5);
+        activeBVal = Math.max(0, activeBVal - 1.5);
+        
+        document.getElementById('card-a').classList.remove('neon-glow-a', 'bg-red-950/25');
+        document.getElementById('card-b').classList.remove('neon-glow-b', 'bg-teal-950/25');
+        document.getElementById('gesture-guide').innerText = "카메라 화면 좌/우 영역 안에서 손을 올리고 1.5초 동안 버티세요!";
+        document.getElementById('gesture-guide').className = "text-xs font-bold text-indigo-300";
+
+        // 초기화
+        overlayTextA.className = "text-[12rem] md:text-[16rem] font-black text-red-500/10 transition-all duration-300 scale-100 select-none";
+        overlaySubA.className = "text-xs font-black text-red-400 opacity-0 bg-red-950/0 px-3 py-1 rounded-full scale-100";
+        overlayTextB.className = "text-[12rem] md:text-[16rem] font-black text-teal-500/10 transition-all duration-300 scale-100 select-none";
+        overlaySubB.className = "text-xs font-black text-teal-400 opacity-0 bg-teal-950/0 px-3 py-1 rounded-full scale-100";
+      }
+
+      setGaugePercent('A', activeAVal);
+      setGaugePercent('B', activeBVal);
+
+      if (activeAVal >= MAX_CHARGE) {
+        resetGauges();
+        processSelection('A');
+      } else if (activeBVal >= MAX_CHARGE) {
+        resetGauges();
+        processSelection('B');
+      }
+
+      canvasCtx.restore();
+    }
+
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+
+    hands.onResults(onResults);
+
+    let camera = null;
+    function initCamera() {
+      camera = new Camera(videoElement, {
+        onFrame: async () => {
+          if (!isCamMuted) {
+            await hands.send({image: videoElement});
+          }
+        },
+        width: 640,
+        height: 480
+      });
+
+      camera.start().catch(err => {
+        console.warn("Camera init fail: ", err);
+        cameraLoading.classList.add('hidden');
+        cameraError.classList.remove('hidden');
+      });
+    }
+
+    function toggleCameraMirror() {
+      isCamMuted = !isCamMuted;
+      playSound('click');
+      if (isCamMuted) {
+        videoElement.srcObject?.getTracks().forEach(track => track.stop());
+        cameraLoading.classList.add('hidden');
+        cameraError.classList.remove('hidden');
+        cameraError.querySelector('p').innerText = "카메라 수동 비활성화됨";
+      } else {
+        cameraError.classList.add('hidden');
+        cameraLoading.classList.remove('hidden');
+        initCamera();
+      }
+    }
+
+    document.getElementById('btn-manual').addEventListener('click', () => {
+      playSound('success');
+      const notice = document.getElementById('gesture-guide');
+      notice.innerText = "🖱️ 마우스 클릭 입력 모드 전환됨: 좌우 카드를 자유롭게 터치하세요.";
+      notice.className = "text-xs font-bold text-yellow-400 animate-pulse";
+      
+      // 대기화면 강제 통과 지원
+      if (!GAME_STATE.started) {
+        triggerStartGame();
+      }
+    });
+
+    window.onload = function() {
+      updateDashboard();
+      loadRound();
+      initCamera();
+    };
+  </script>
+</body>
+</html>
